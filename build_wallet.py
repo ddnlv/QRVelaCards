@@ -47,14 +47,25 @@ APP_PACKAGE = "com.custom.mycardswallet"
 ROTATE_90 = getattr(getattr(Image, "Transpose", Image), "ROTATE_90")
 RESAMPLE_LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
 
-DEFAULT_CARDS_TXT = """# Demo wallet configuration for Xiaomi Smart Band 10 / Band 9
+DEFAULT_CARDS_TXT = """# ==============================================================================
+# Demo cards configuration / Демо-карты / 示例卡片配置
 # Format: type | title | value | subtitle ("-" to hide) | theme (dark/light)
+# Types:  qr (q), code128 (c), ean13 (e), ean8 (8), code39 (3), int2of5 (i)
+# ==============================================================================
+
 @app_name = QR
 
+# --- English ---
 qr | Demo User | demo.user@example.com | demo.user@example.com | dark
-qr | Loyalty 16 | 1234567890123456 | 1234567890123456 | light
 ean13 | Store Card | 4607025392418 | 4607025392418 | light
-code128 | Transit Pass | 9000123456789012345 12345678 | 9000123456789012345 12345678 | light
+
+# --- Русский ---
+qr | Полис 16 | 1234567890123456 | 1234567890123456 | light
+code128 | Проездной | 9000123456789012345 12345678 | 9000123456789012345 12345678 | light
+
+# --- 简体中文 ---
+qr | 会员卡 | 8800123456 | 8800123456 | dark
+qr | 门禁卡 | 7A4159F5-6F48-41C0-875D-43921F445CEA | - | light
 """
 
 TYPE_ALIASES = {
@@ -117,14 +128,47 @@ def encode_code128_start_c(text: str) -> str:
     encoded.append(csum % 103)
     return "".join(c128.CODES[num] for num in encoded) + c128.STOP + "11"
 
-def load_bold_font(size: int):
-    for path in (
+def has_cjk(text: str) -> bool:
+    return any("\u4e00" <= ch <= "\u9fff" for ch in (text or ""))
+
+def find_linux_cjk_font():
+    for root_dir in ("/usr/share/fonts/opentype/noto", "/usr/share/fonts/noto-cjk", "/usr/share/fonts/truetype/noto", "/usr/share/fonts"):
+        if not os.path.isdir(root_dir):
+            continue
+        for rdir, _, files in os.walk(root_dir):
+            for fn in files:
+                low = fn.lower()
+                if "cjk" in low and ("bold" in low or "sc" in low) and low.endswith((".ttc", ".ttf", ".otf")):
+                    return os.path.join(rdir, fn)
+    return None
+
+def load_bold_font(size: int, text: str = ""):
+    cjk_paths = [
+        r"C:\Windows\Fonts\msyhbd.ttc",
+        r"C:\Windows\Fonts\msyh.ttc",
+        r"C:\Windows\Fonts\simhei.ttf",
+        "/System/Library/Fonts/PingFang.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Bold.ttc",
+        "/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc",
+    ]
+    latin_paths = [
         r"C:\Windows\Fonts\segoeuib.ttf",
         r"C:\Windows\Fonts\arialbd.ttf",
         r"C:\Windows\Fonts\segoeui.ttf",
         r"C:\Windows\Fonts\arial.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    ):
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    ]
+    if has_cjk(text):
+        for path in cjk_paths:
+            if os.path.exists(path):
+                return ImageFont.truetype(path, size)
+        dyn_cjk = find_linux_cjk_font()
+        if dyn_cjk:
+            return ImageFont.truetype(dyn_cjk, size)
+    for path in latin_paths + cjk_paths:
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
     return ImageFont.load_default()
@@ -143,7 +187,7 @@ def get_fixed_title_font(title: str):
         sz = 28
     else:
         sz = 24
-    return load_bold_font(sz), sz
+    return load_bold_font(sz, title), sz
 
 def draw_baseline_centered(canvas, text, cx, base_y, font, color):
     d = ImageDraw.Draw(canvas)
@@ -154,7 +198,7 @@ def draw_vert_fit(canvas, text, cx, cy, max_len=440, max_sz=28, min_sz=20, color
         return True
     chosen = None
     for sz in range(max_sz, min_sz - 1, -2):
-        f = load_bold_font(sz)
+        f = load_bold_font(sz, text)
         if text_width(text, f) <= max_len:
             chosen = f
             break
@@ -253,7 +297,7 @@ def render_qr_card(card, out_path, theme):
         for sz in (36, 30, 26, 22, 20):
             if sz == 36 and len(txt) >= 9:
                 continue
-            f_try = load_bold_font(sz)
+            f_try = load_bold_font(sz, txt)
             if text_width(txt, f_try) <= 194:
                 fitted_font = f_try
                 break
@@ -262,10 +306,10 @@ def render_qr_card(card, out_path, theme):
             canvas.paste(qimg, (9, 134))
             draw_baseline_centered(canvas, txt, 106, 386, fitted_font, fg)
         else:
-            sf = load_bold_font(22)
+            sf = load_bold_font(22, txt)
             wlines = wrap_text_to_width(txt, sf, 194, 3)
             if len(wlines) >= 3:
-                sf = load_bold_font(20)
+                sf = load_bold_font(20, txt)
                 wlines = wrap_text_to_width(txt, sf, 194, 3)
             draw_baseline_centered(canvas, card["title"], 106, 88, tf, fg)
             canvas.paste(qimg, (9, 120))
@@ -274,7 +318,7 @@ def render_qr_card(card, out_path, theme):
     else:
         draw_baseline_centered(canvas, card["title"], 106, 98, tf, fg)
         canvas.paste(qimg, (9, 128))
-        sf = load_bold_font(34)
+        sf = load_bold_font(34, subs[0])
         draw_baseline_centered(canvas, subs[0], 106, 368, sf, fg)
         draw_baseline_centered(canvas, subs[1], 106, 412, sf, fg)
 

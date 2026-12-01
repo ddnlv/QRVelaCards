@@ -25,6 +25,9 @@ jobs:
         with:
           node-version: '20'
 
+      - name: Install fonts (Ubuntu)
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-cjk
+
       - name: Generate QuickApp project
         run: python build_wallet.py --no-bat
 

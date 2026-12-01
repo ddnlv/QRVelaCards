@@ -53,13 +53,25 @@
 ---
 
 ## Сборка из исходников
-Требуются **Python 3.10+** и **Node.js 18+**.
-1. Пропишите стартовые карты в `cards.txt`.
-2. Запустите:
+Требуются **Python 3.10+** (на Windows отметьте *"Add Python to PATH"*) и **Node.js 18+**.
+
+1. Склонируйте или скачайте репозиторий:
 ```bash
-python build_wallet.py
+git clone https://github.com/YOUR_USERNAME/QRVelaCards.git
+cd QRVelaCards
 ```
-3. Готовый пакет появится в `MyCardsWalletV2/dist/*.rpk`. На Linux/macOS используйте `python build_wallet.py --no-bat`, затем `npm install && npm run release` в папке `MyCardsWalletV2/`.
+2. *(По желанию)* Пропишите стартовые карты в `cards.txt`.
+3. Соберите `.rpk`:
+   - **Windows:** запустите `python build_wallet.py` (или `python build_wallet.py --auto` для тихой сборки без пауз).
+   - **Ubuntu / Debian / macOS:**
+```bash
+# На Ubuntu/Debian установите pip и шрифты (кириллица + CJK):
+sudo apt update && sudo apt install -y python3-pip fonts-dejavu-core fonts-noto-cjk
+
+python3 build_wallet.py --no-bat
+cd MyCardsWalletV2 && npm install && npm run release
+```
+4. Готовый пакет появится в `MyCardsWalletV2/dist/*.rpk`.
 
 ---
 

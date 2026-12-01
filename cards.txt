@@ -1,8 +1,19 @@
-# Demo wallet configuration for Xiaomi Smart Band 10 / Band 9
+# ==============================================================================
+# Demo cards configuration / Демо-карты / 示例卡片配置
 # Format: type | title | value | subtitle ("-" to hide) | theme (dark/light)
+# Types:  qr (q), code128 (c), ean13 (e), ean8 (8), code39 (3), int2of5 (i)
+# ==============================================================================
+
 @app_name = QR
 
+# --- English ---
 qr | Demo User | demo.user@example.com | demo.user@example.com | dark
-qr | Loyalty 16 | 1234567890123456 | 1234567890123456 | light
 ean13 | Store Card | 4607025392418 | 4607025392418 | light
-code128 | Transit Pass | 9000123456789012345 12345678 | 9000123456789012345 12345678 | light
+
+# --- Русский ---
+qr | Полис 16 | 1234567890123456 | 1234567890123456 | light
+code128 | Магазин у дома | 9000123456789012345 12345678 | 9000123456789012345 12345678 | light
+
+# --- 简体中文 ---
+qr | 会员卡 | 8800123456 | 8800123456 | dark
+qr | 门禁卡 | 7A4159F5-6F48-41C0-875D-43921F445CEA | - | light

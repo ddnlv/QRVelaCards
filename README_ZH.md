@@ -53,13 +53,25 @@
 ---
 
 ## 从源码编译
-环境要求：**Python 3.10+** 与 **Node.js 18+**。
-1. 在 `cards.txt` 中配置初始卡片。
-2. 运行：
+环境要求：**Python 3.10+**（Windows 安装时请勾选 *"Add Python to PATH"*）与 **Node.js 18+**。
+
+1. 克隆或下载仓库：
 ```bash
-python build_wallet.py
+git clone https://github.com/YOUR_USERNAME/QRVelaCards.git
+cd QRVelaCards
 ```
-3. 生成的 `.rpk` 位于 `MyCardsWalletV2/dist/` 目录。Linux/macOS 请使用 `python build_wallet.py --no-bat`，随后在 `MyCardsWalletV2/` 下执行 `npm install && npm run release`。
+2. *（可选）* 在 `cards.txt` 中修改初始卡片。
+3. 编译 `.rpk`：
+   - **Windows：** 运行 `python build_wallet.py`（或使用 `python build_wallet.py --auto` 自动静默编译）。
+   - **Ubuntu / Debian / macOS：**
+```bash
+# Ubuntu/Debian 请先安装 pip 与中/俄文字体：
+sudo apt update && sudo apt install -y python3-pip fonts-dejavu-core fonts-noto-cjk
+
+python3 build_wallet.py --no-bat
+cd MyCardsWalletV2 && npm install && npm run release
+```
+4. 编译好的 `.rpk` 位于 `MyCardsWalletV2/dist/*.rpk`。
 
 ---
 

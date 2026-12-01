@@ -53,13 +53,25 @@ Choose any of the following Android/PC methods (requires your band's pairing key
 ---
 
 ## Building from Source
-Requirements: **Python 3.10+** and **Node.js 18+**.
-1. Edit `cards.txt` with your starter cards.
-2. Run:
+Requirements: **Python 3.10+** (check *"Add Python to PATH"* on Windows) and **Node.js 18+**.
+
+1. Clone or download the repository:
 ```bash
-python build_wallet.py
+git clone https://github.com/YOUR_USERNAME/QRVelaCards.git
+cd QRVelaCards
 ```
-3. On Windows, `BUILD_WINDOWS.bat` compiles automatically into `MyCardsWalletV2/dist/*.rpk`. On Linux/macOS, run `python build_wallet.py --no-bat` and then `npm install && npm run release` inside `MyCardsWalletV2/`.
+2. *(Optional)* Edit `cards.txt` with your starter cards.
+3. Build `.rpk`:
+   - **Windows (interactive):** `python build_wallet.py` (or `python build_wallet.py --auto` for silent build without pause).
+   - **Ubuntu / Debian / macOS:**
+```bash
+# On Ubuntu/Debian, install pip and Cyrillic/CJK fonts first:
+sudo apt update && sudo apt install -y python3-pip fonts-dejavu-core fonts-noto-cjk
+
+python3 build_wallet.py --no-bat
+cd MyCardsWalletV2 && npm install && npm run release
+```
+4. The compiled `.rpk` will appear in `MyCardsWalletV2/dist/*.rpk`.
 
 ---
 
