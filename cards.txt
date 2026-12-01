@@ -1,0 +1,8 @@
+# Demo wallet configuration for Xiaomi Smart Band 10 / Band 9
+# Format: type | title | value | subtitle ("-" to hide) | theme (dark/light)
+@app_name = QR
+
+qr | Demo User | demo.user@example.com | demo.user@example.com | dark
+qr | Loyalty 16 | 1234567890123456 | 1234567890123456 | light
+ean13 | Store Card | 4607025392418 | 4607025392418 | light
+code128 | Transit Pass | 9000123456789012345 12345678 | 9000123456789012345 12345678 | light
