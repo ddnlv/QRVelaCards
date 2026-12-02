@@ -1,22 +1,27 @@
 # QRVelaCards
 
-**适用于小米手环 9 / 10 (Xiaomi HyperOS / Vela OS) 的离线二维码与条形码卡包 (`QR`)**
+**适用于小米手环 9 / 10 (HyperOS / Vela OS) 的轻量化离线二维码与条形码卡包 (`QR`)**
 
 [English](README.md) | [简体中文](README_ZH.md) | [Русский](README_RU.md)
 
 ---
 
+## 发布版本说明
+在 [Releases 页面](https://github.com/ddnlv/QRVelaCards/releases) 提供两个独立的 `.rpk` 安装包：
+- **`QRVelaCards-en-zh-*.rpk`** — **简体中文 + English**，内置实验性中文九宫格拼音输入法 (*尚未在真机上测试*)。
+- **`QRVelaCards-en-ru-*.rpk`** — **English + Русский**（不含中文的轻量版）。
+
+---
+
 ## 主要功能
-- **混合渲染架构：** 电脑端 Python 预生成高清启动卡片 (`cards.txt`) + 手环端实时编辑与添加。
-- **零 PNG 矢量一维码：** 手环端新增的 `CODE128`、`EAN13`、`EAN8`、`CODE39`、`INT2OF5` 条形码直接通过轻量化矢量矩形在 GPU 上绘制 —— **占用 0 字节闪存**，保存瞬间完成。
-- **Code128 Start C 压缩优化：** 自动对长串数字进行双位压缩，保证在 212x520 窄屏上依然清晰粗壮、易扫描。
+- **100% 原生与矢量渲染：** 无需电脑端预渲染卡片 PNG —— 二维码调用系统原生 `<qrcode>` 组件，一维码 (`CODE128`、`EAN13`、`EAN8`、`CODE39`、`INT2OF5`) 直接在手环 GPU 上通过矢量矩形绘制（**占用 0 字节闪存**）。
 - **专为扫码枪优化：** 亮码界面自动切换 **100% 最高亮度**（退出自动恢复原亮度），条码上下保留 12 px 安全留白 (Quiet Zone)，支持数字分段显示（16位 4x4、EAN-13 等）。
 - **智能换行与安全滚动：** 长标题和长副标题自动换行（最多 4 行），超长文本启用轻量级字符窗口滚动，单击暂停/继续。
 - **手环端 3x4 全能键盘：**
-  - 支持 `123` 数字、`拼音`（**实验性九宫格 T9 中文输入 — 尚未在真机上测试**）、`EN` 英文、`RU` 俄文及 3 页符号（覆盖全部 95 个可打印 ASCII 字符，支持输入复杂 Wi-Fi 密码及 `LF`/`CR`/`TAB`）。
+  - **EN-ZH 版：** 支持 `123` 数字、**`拼音`（实验性九宫格 T9 中文输入 — 尚未在真机上测试）**、`EN` 英文及 3 页符号（覆盖全部 95 个可打印 ASCII 字符，支持输入复杂 Wi-Fi 密码及 `LF`/`CR`/`TAB`）。
+  - **EN-RU 版：** 支持 `123`、`RU` (T9)、`EN` (T9) 与符号页。
   - 支持 **智能大小写 (Smart Shift)**、点击输入框左/右半区移动光标、长按 `<-` 一键清空、逐级右滑返回。
 - **管理与备份：** 支持卡片上移/下移、修改、隐藏/删除，以及生成紧凑型二维码备份。
-- **多语言界面：** 支持 **简体中文**（*实验性：中文界面及输入法尚未经过真机测试*）、English 和 Русский。
 
 ---
 
@@ -33,7 +38,7 @@
 | **亮码页面** | 单击屏幕中间（文本滚动时） | 暂停 / 继续滚动 |
 | **亮码页面** | 向左滑动 或 连续点击 3 次 | 打开当前卡片菜单（排序 / 编辑 / 删除 / 设置） |
 | **亮码页面** | 向右滑动 或 系统返回手势 | 立即退出应用 |
-| **键盘页面** | 向左滑动 | 循环切换输入法 (`123 -> RU -> EN -> 拼音`) |
+| **键盘页面** | 向左滑动 | 循环切换输入法 (`123 -> 拼音/RU -> EN`) |
 | **键盘页面** | 向右滑动 / 返回 | 逐级返回上一层（弹窗 -> 符号 -> 主键盘 -> 编辑页） |
 | **键盘页面** | 点击输入框左 / 右半侧 | 光标左移 / 右移 |
 | **键盘页面** | 长按 `<-` (500 毫秒) | 清空全部内容 |
@@ -55,20 +60,17 @@
 ## 从源码编译
 环境要求：**Python 3.10+**（Windows 安装时请勾选 *"Add Python to PATH"*）与 **Node.js 18+**。
 
-1. 克隆或下载仓库：
+1. 克隆仓库：
 ```bash
-git clone https://github.com/YOUR_USERNAME/QRVelaCards.git
+git clone https://github.com/ddnlv/QRVelaCards.git
 cd QRVelaCards
 ```
 2. *（可选）* 在 `cards.txt` 中修改初始卡片。
-3. 编译 `.rpk`：
-   - **Windows：** 运行 `python build_wallet.py`（或使用 `python build_wallet.py --auto` 自动静默编译）。
-   - **Ubuntu / Debian / macOS：**
+3. 编译 `.rpk`（通过 `--variant en-zh` 或 `--variant en-ru` 选择版本）：
+   - **Windows：** 运行 `python build_wallet.py --variant en-zh`（加上 `--auto` 可静默编译）。
+   - **Linux / macOS：**
 ```bash
-# Ubuntu/Debian 请先安装 pip 与中/俄文字体：
-sudo apt update && sudo apt install -y python3-pip fonts-dejavu-core fonts-noto-cjk
-
-python3 build_wallet.py --no-bat
+python3 build_wallet.py --no-bat --variant en-zh
 cd MyCardsWalletV2 && npm install && npm run release
 ```
 4. 编译好的 `.rpk` 位于 `MyCardsWalletV2/dist/*.rpk`。

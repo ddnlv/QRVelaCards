@@ -1,4 +1,4 @@
-name: Build Xiaomi Vela RPK
+name: Build Xiaomi Vela RPK (EN-ZH & EN-RU)
 
 on:
   push:
@@ -25,26 +25,31 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install fonts (Ubuntu)
-        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-cjk
-
-      - name: Generate QuickApp project
-        run: python build_wallet.py --no-bat
-
-      - name: Install toolkit & build RPK
-        working-directory: MyCardsWalletV2
+      - name: Build EN-ZH (English + Chinese T9 Pinyin)
         run: |
+          python build_wallet.py --no-bat --variant en-zh --demo-cards
+          cd MyCardsWalletV2
           npm install
           npm run release
+          mkdir -p ../release_out
+          cp dist/*.rpk ../release_out/QRVelaCards-en-zh-${{ github.ref_name }}.rpk
 
-      - name: Upload RPK artifact
+      - name: Build EN-RU (English + Russian)
+        run: |
+          rm -rf MyCardsWalletV2/build MyCardsWalletV2/dist
+          python build_wallet.py --no-bat --variant en-ru --demo-cards
+          cd MyCardsWalletV2
+          npm run release
+          cp dist/*.rpk ../release_out/QRVelaCards-en-ru-${{ github.ref_name }}.rpk
+
+      - name: Upload RPK artifacts
         uses: actions/upload-artifact@v4
         with:
           name: QRVelaCards-rpk
-          path: MyCardsWalletV2/dist/*.rpk
+          path: release_out/*.rpk
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: MyCardsWalletV2/dist/*.rpk
+          files: release_out/*.rpk

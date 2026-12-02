@@ -1,22 +1,27 @@
 # QRVelaCards
 
-**Autonomous QR & Barcode Wallet (`QR`) for Xiaomi Smart Band 9 / 10 (Xiaomi HyperOS / Vela OS)**
+**Lightweight Offline QR & Barcode Wallet (`QR`) for Xiaomi Smart Band 9 / 10 (HyperOS / Vela OS)**
 
 [English](README.md) | [简体中文](README_ZH.md) | [Русский](README_RU.md)
 
 ---
 
+## Available Release Editions
+Two clean, independent `.rpk` builds are published in [Releases](https://github.com/ddnlv/QRVelaCards/releases):
+- **`QRVelaCards-en-zh-*.rpk`** — **English + Simplified Chinese (`简体中文`)**, includes the experimental Chinese T9 Pinyin (`拼音`) keyboard *(not yet tested on real hardware)*.
+- **`QRVelaCards-en-ru-*.rpk`** — **English + Russian (`Русский`)**, lightweight build without Chinese UI/dictionary.
+
+---
+
 ## Features
-- **Hybrid Rendering:** Pre-rendered pixel-perfect starter cards (`cards.txt`) + on-watch dynamic editor.
-- **Zero-PNG Vector 1D Barcodes:** User-added `CODE128`, `EAN13`, `EAN8`, `CODE39`, and `INT2OF5` barcodes are rendered as crisp vector rectangles directly on the GPU — **0 bytes** of flash PNG storage and instant saving.
-- **Optimized Code128 Start C:** Numeric pairs compression in the Python builder for dense transit/pass codes.
+- **100% Native & Vector Rendering:** No pre-rendered card PNG bloat — QR codes use the native `<qrcode>` widget and all 1D barcodes (`CODE128`, `EAN13`, `EAN8`, `CODE39`, `INT2OF5`) render via lightweight vector rectangles directly on the GPU (**0 bytes** of flash PNG storage).
 - **Scanner-Ready Optics:** Automatic 100% screen brightness on card view (restores user brightness on exit), 12 px Quiet Zones, and HRI digit grouping (16-digit 4x4, GS1 EAN-13 `1+6+6`, phone/card blocks).
-- **Safe Wrapping & Marquee:** Long titles and subtitles wrap cleanly up to 4 lines; ultra-long text uses lightweight character-window scrolling with tap-to-pause (zero GPU surface bloat).
+- **Safe Wrapping & Marquee:** Long titles and subtitles wrap cleanly up to 4 lines; ultra-long text uses lightweight character-window scrolling with tap-to-pause.
 - **On-Watch 3x4 Keyboard:**
-  - `123`, `RU` (T9 with `Ё`), `EN` (T9), **`拼音` (Chinese T9 Pinyin — experimental, not yet tested on real hardware)**, and 3 symbol pages covering all 95 printable ASCII characters (full Wi-Fi password support) + `LF` / `CR` / `TAB`.
+  - **EN-ZH build:** `123`, **`拼音` (Chinese T9 Pinyin — experimental, untested on hardware)**, `EN` (T9), and 3 symbol pages (all 95 printable ASCII characters for Wi-Fi passwords + `LF`/`CR`/`TAB`).
+  - **EN-RU build:** `123`, `RU` (T9 with `Ё`), `EN` (T9), and the same 3 symbol pages.
   - **Smart Shift** (`abc` -> `Abc` -> `ABC`), cursor shift by tapping left/right half of the input box, long-press `<-` to clear all, step-by-step swipe back.
 - **Backup & Reordering:** Reorder, edit, hide, delete cards, and export cards as compact QR backup chunks.
-- **Multilingual UI:** English, Russian, and Simplified Chinese (`简体中文`, *experimental — UI & Chinese keyboard not yet tested on a real band*).
 
 ---
 
@@ -33,7 +38,7 @@
 | **Card Viewer** | Single Tap center (when scrolling text) | Pause / Resume scrolling |
 | **Card Viewer** | Confident Swipe Left or Triple Tap | Open Card Menu (Move / Edit / Delete / Settings) |
 | **Card Viewer** | Swipe Right or System Back | Exit app immediately |
-| **Keyboard** | Swipe Left | Cycle layout (`123 -> RU -> EN -> 拼音`) |
+| **Keyboard** | Swipe Left | Cycle layout (`123 -> 拼音/RU -> EN`) |
 | **Keyboard** | Swipe Right / Back | Step back one level (Popup -> Symbols -> Main -> Editor) |
 | **Keyboard** | Tap Left / Right half of input box | Move cursor Left / Right |
 | **Keyboard** | Long-press `<-` (500 ms) | Clear entire field |
@@ -55,20 +60,17 @@ Choose any of the following Android/PC methods (requires your band's pairing key
 ## Building from Source
 Requirements: **Python 3.10+** (check *"Add Python to PATH"* on Windows) and **Node.js 18+**.
 
-1. Clone or download the repository:
+1. Clone the repository:
 ```bash
-git clone https://github.com/YOUR_USERNAME/QRVelaCards.git
+git clone https://github.com/ddnlv/QRVelaCards.git
 cd QRVelaCards
 ```
 2. *(Optional)* Edit `cards.txt` with your starter cards.
-3. Build `.rpk`:
-   - **Windows (interactive):** `python build_wallet.py` (or `python build_wallet.py --auto` for silent build without pause).
-   - **Ubuntu / Debian / macOS:**
+3. Build `.rpk` (choose `--variant en-zh` or `--variant en-ru`):
+   - **Windows:** `python build_wallet.py --variant en-ru` (or add `--auto` for silent build without pause).
+   - **Linux / macOS:**
 ```bash
-# On Ubuntu/Debian, install pip and Cyrillic/CJK fonts first:
-sudo apt update && sudo apt install -y python3-pip fonts-dejavu-core fonts-noto-cjk
-
-python3 build_wallet.py --no-bat
+python3 build_wallet.py --no-bat --variant en-ru
 cd MyCardsWalletV2 && npm install && npm run release
 ```
 4. The compiled `.rpk` will appear in `MyCardsWalletV2/dist/*.rpk`.
