@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-Unified Wallet Builder for Xiaomi Smart Band 9 / 10 (QRVelaCards).
+Unified Wallet Builder for Xiaomi Smart Band 9 / 10 and 10 Pro (QRVelaCards).
 Supports two clean build variants:
   --variant en-zh  : English + Simplified Chinese (with T9 Pinyin)
   --variant en-ru  : English + Russian (lightweight, no Chinese)
 """
 
+import argparse
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import shutil
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
+from string import Template
 
 def ensure_dependencies():
     required = {
@@ -48,7 +50,7 @@ DEMO_CARDS_EN_RU = """# Demo cards configuration (EN / RU)
 @app_name = QR
 
 qr | Demo User | demo.user@example.com | demo.user@example.com | dark
-ean13 | Store Card | 4607025392418 | 4607025392418 | light
+ean13 | Store Card | 4607025392415 | 4607025392415 | light
 qr | Полис 16 | 1234567890123456 | 1234567890123456 | light
 code128 | Проездной | 9000123456789012345 12345678 | 9000123456789012345 12345678 | light
 """
@@ -58,9 +60,15 @@ DEMO_CARDS_EN_ZH = """# Demo cards configuration (EN / ZH)
 @app_name = QR
 
 qr | Demo User | demo.user@example.com | demo.user@example.com | dark
-ean13 | Store Card | 4607025392418 | 4607025392418 | light
+ean13 | Store Card | 4607025392415 | 4607025392415 | light
 qr | 会员卡 | 8800123456 | 8800123456 | dark
 qr | 门禁卡 | 7A4159F5-6F48-41C0-875D-43921F445CEA | - | light
+"""
+
+PRO_TEST_CARDS = """
+ean8 | EAN-8 | 96385074
+code39 | Code 39 | VELA-1024
+int2of5 | ITF | 001234567890
 """
 
 TYPE_ALIASES = {
@@ -71,6 +79,44 @@ TYPE_ALIASES = {
     "3": "code39", "code39": "code39",
     "i": "int2of5", "int2of5": "int2of5",
 }
+
+def screen_layout(pro: bool) -> dict[str, int]:
+    # Pixel dimensions at the target's designWidth. Vela scales both axes by width.
+    width = 336 if pro else 212
+    keyboard = 312 if pro else 200
+    input_width = 240 if pro else 132
+    bar = 208 if pro else 120
+    return {
+        "screen": width, "cardHeight": 480 if pro else 512,
+        "row": width - 16, "label": width - 20, "button": width - 28,
+        "inner": width - 42, "switchText": width - 80,
+        "editorTitle": width - 52, "editorRowH": 68 if pro else 78,
+        "qrWidth": 336 if pro else 204, "qrBox": 320 if pro else 200, "qrSubtitle": width - 14,
+        "qrCompactBox": 286 if pro else 200,
+        "qrPadding": 0 if pro else 10, "qrGap": 2 if pro else 10,
+        "qrGap3": 2 if pro else 8, "qrGap4": 2 if pro else 6,
+        "qrTitleSize": 24 if pro else 28, "qrSmall": 18 if pro else 20,
+        "bar": bar, "barBox": bar + 12, "barEnd": 444 if pro else 472,
+        "barLabel": 408 if pro else 432, "barLeft": 16 if pro else 6,
+        "barRight": width - (48 if pro else 40),
+        "keyHeaderH": 110 if pro else 120, "keyTitle": width - 62,
+        "inputRow": 308 if pro else 180, "input": input_width,
+        "inputHalf": input_width // 2, "erase": 68 if pro else 48,
+        "keyboard": keyboard, "keyboardH": 352 if pro else 372,
+        "keyRowH": 84 if pro else 90, "keyH": 82 if pro else 88,
+        "key": 100 if pro else 64, "pickerKey": (keyboard - 6) // 2,
+        "pickerRowH": 126 if pro else 132, "pickerH": 122 if pro else 128,
+        "candidate": 76 if pro else 48, "candidateNext": 66 if pro else 44,
+        "pinyinRowH": 68 if pro else 76, "pinyinKeyH": 66 if pro else 74,
+        "backupBox": 308 if pro else 204, "backupQr": 260 if pro else 200,
+    }
+
+
+def write_page(name: str, ux: str, layout: dict[str, int]):
+    body, style = ux.split("<style>")
+    css = Template(style).substitute({k: f"{v}px" for k, v in layout.items()})
+    write_file(os.path.join("pages", name, name + ".ux"), body + "<style>" + css)
+
 
 def decode_escapes(s: str) -> str:
     return (
@@ -250,12 +296,13 @@ import { JsBarcode } from '../third-party/JsBarcode/JsBarcode'
 import { drawInt2of5 } from './int2of5'
 
 export function build1DBarRuns(format, value) {
+  if (!value) throw new Error('Empty barcode')
   var bits = []
   if (format === 'INT2OF5') {
-    var rawI25 = new CanvasLite(1, 1)
-    drawInt2of5(String(value || ''), rawI25)
-    for (var m = 0; m < rawI25.height; m++) {
-      bits.push(rawI25._getPixel(0, m) === 0 ? 1 : 0)
+    // The canvas renderer doubles every module. Use the original encoding.
+    var pattern = drawInt2of5(String(value), new CanvasLite(1, 1))
+    for (var m = pattern.length - 1; m >= 0; m--) {
+      bits.push(pattern[m] === '1' ? 1 : 0)
     }
   } else {
     var raw = new CanvasLite(1, 1)
@@ -276,8 +323,9 @@ export function build1DBarRuns(format, value) {
   if (nMods <= 0) throw new Error('Empty barcode')
 
   var quietEnd = 12
-  var maxBarsH = 488
-  var scale = Math.max(1, Math.floor(maxBarsH / nMods))
+  var maxBarsH = __CARD_HEIGHT__ - quietEnd * 2
+  var scale = Math.floor(maxBarsH / nMods)
+  if (!scale) throw new Error('Barcode exceeds screen height')
   var totalH = nMods * scale + quietEnd * 2
 
   var bars = []
@@ -390,7 +438,7 @@ export function lookupPinyinT9(digits) {
 }
 """
 
-def make_storage_js(sec_lang: str) -> str:
+def make_storage_js(sec_lang: str, initial_lang: str) -> str:
     return f"""import file from '@system.file'
 
 var WALLET_URI = 'internal://files/wallet_v2.json'
@@ -399,7 +447,7 @@ var SEC = '{sec_lang}'
 
 function defaultState() {{
   return {{
-    lang: 'en',
+    lang: '{initial_lang}',
     maxBrightness: true,
     rememberLast: false,
     autoFormat: true,
@@ -560,7 +608,7 @@ def make_i18n_js(sec_lang: str) -> str:
     tapToEnter: 'Tap...', saveBtn: 'Save', saving: 'Saving...',
     errName: 'Enter name', errCode: 'Enter code', errAscii: '1D: Latin/digits only',
     errEan13: 'Need 12-13 digits', errEan8: 'Need 7-8 digits', errI25: 'INT2OF5: digits only',
-    errBarcode: 'Invalid barcode value', kbName: 'Name', kbCode: 'Code', kbNote: 'Subtitle',
+    errBarcode: 'Invalid or too long', kbName: 'Name', kbCode: 'Code', kbNote: 'Subtitle',
     kbBack: 'BACK', cardPos: 'Card ', ofLbl: ' of ', upBtn: 'Move up', downBtn: 'Move down',
     editBtn: 'Edit card', delBtn: 'Delete card', hideBtn: 'Hide card', confirmBtn: 'Confirm?',
     allSettings: 'All settings', onlyNew: 'Custom only', allCards: 'All cards',
@@ -577,7 +625,7 @@ def make_i18n_js(sec_lang: str) -> str:
     tapToEnter: 'Нажмите...', saveBtn: 'Сохранить', saving: 'Сохраняю...',
     errName: 'Введите название', errCode: 'Введите код', errAscii: '1D: латиница/цифры',
     errEan13: 'Нужно 12-13 цифр', errEan8: 'Нужно 7-8 цифр', errI25: 'INT2OF5: только цифры',
-    errBarcode: 'Неверный код штрихкода', kbName: 'Имя', kbCode: 'Код', kbNote: 'Подп.',
+    errBarcode: 'Код неверный или слишком длинный', kbName: 'Имя', kbCode: 'Код', kbNote: 'Подп.',
     kbBack: 'НАЗ', cardPos: 'Карта ', ofLbl: ' из ', upBtn: 'Поднять выше', downBtn: 'Опустить ниже',
     editBtn: 'Изменить', delBtn: 'Удалить', hideBtn: 'Скрыть', confirmBtn: 'Точно?',
     allSettings: 'Все настройки', onlyNew: 'Только новые', allCards: 'Все карты',
@@ -594,7 +642,7 @@ def make_i18n_js(sec_lang: str) -> str:
     tapToEnter: '点击输入...', saveBtn: '保存', saving: '保存中...',
     errName: '请输入名称', errCode: '请输入内容', errAscii: '1D码仅支持英文/数字',
     errEan13: '需 12-13 位数字', errEan8: '需 7-8 位数字', errI25: 'INT2OF5 仅支持数字',
-    errBarcode: '条码格式无效', kbName: '名称', kbCode: '卡号', kbNote: '副标题',
+    errBarcode: '条码无效或过长', kbName: '名称', kbCode: '卡号', kbNote: '副标题',
     kbBack: '返回', cardPos: '第 ', ofLbl: ' / ', upBtn: '上移', downBtn: '下移',
     editBtn: '编辑', delBtn: '删除', hideBtn: '隐藏', confirmBtn: '确认?',
     allSettings: '全部设置', onlyNew: '仅自定义', allCards: '全部卡片',
@@ -633,7 +681,7 @@ DETAIL_UX = """<template>
 
       <div elif="{{curKind === 'qr'}}" class="qr-box-wrap" style="background-color: {{curBg}};">
         <text class="{{titleCls}}" style="color: {{curFg}};">{{curTitle}}</text>
-        <div class="qr-box">
+        <div class="{{curHasSub && (subCls === 'qr-sub-3' || subCls === 'qr-sub-4') ? 'qr-compact' : 'qr-box'}}">
           <qrcode value="{{curValue}}"
                   style="width: {{curQrPx}}px; height: {{curQrPx}}px; color: {{curFg}}; background-color: {{curBg}};"></qrcode>
         </div>
@@ -643,7 +691,8 @@ DETAIL_UX = """<template>
       <div else class="bc-box-wrap">
         <stack class="bc-stack">
           <div class="bc-center">
-            <div class="bc-vec-box" style="height: {{curBcH}}px;">
+            <text if="{{barError}}" class="bc-error">{{barError}}</text>
+            <div else class="bc-vec-box" style="height: {{curBcH}}px;">
               <div for="{{curBars}}" tid="id" class="bc-bar" style="top: {{$item.y}}px; height: {{$item.h}}px;"></div>
             </div>
           </div>
@@ -675,6 +724,14 @@ import { getLang, tr } from '../../utils/i18n'
 function calcQrPx(val) {
   var len = 0
   try { len = unescape(encodeURIComponent(String(val || ''))).length } catch (e) { len = String(val || '').length }
+  if (__QR_BOX__ >= 320) {
+    // Budget space around the native QR even for a short, low-density code.
+    if (len <= 17) return 231
+    if (len <= 32) return 225
+    if (len <= 53) return 232
+    if (len <= 78) return 231
+    return 259
+  }
   if (len <= 17) return 189
   if (len <= 32) return 200
   if (len <= 53) return 174
@@ -701,6 +758,7 @@ export default {
     curFg: '#ffffff',
     curBcH: 400,
     curBars: [],
+    barError: '',
     curLeftText: '',
     curRightText: '',
     curHasRight: true,
@@ -720,7 +778,8 @@ export default {
     _rOff: 0,
     _hasScroll: false,
     _scrollTimer: null,
-    _origBrightness: undefined,
+    _origBrightness: null,
+    _viewId: 0,
     _initDone: false,
     _touchActive: false,
     _sx: 0,
@@ -734,27 +793,9 @@ export default {
     _opening: false
   },
   onInit: function() {
-    var self = this
     this._lastActiveAt = Date.now()
     this.applyLabels()
     this.renderCurrentCard()
-    this.touchPulse()
-
-    this.$app.$def.refreshCards(function(cards) {
-      var st = self.$app.$def.userState || {}
-      if (!self._initDone) {
-        self._initDone = true
-        if (st.rememberLast && st.lastCardId && cards.length > 0) {
-          for (var i = 0; i < cards.length; i++) {
-            if (cards[i].id === st.lastCardId) { self.currentIndex = i; break }
-          }
-        }
-      }
-      self.applyLabels()
-      self.applyMaxBrightnessIfEnabled()
-      self.renderCurrentCard()
-      if (cards.length > 0) self.flashDots()
-    })
   },
   onShow: function() {
     this._opening = false
@@ -762,11 +803,14 @@ export default {
       this.exitApp()
       return
     }
-    var self = this
+    var self = this, viewId = ++this._viewId
     this.$app.$def.refreshCards(function(cards) {
+      if (viewId !== self._viewId) return
+      var st = self.$app.$def.userState || {}
       self.applyLabels()
-      self.applyMaxBrightnessIfEnabled()
+      if (cards.length) self.applyMaxBrightnessIfEnabled()
       var jumpId = self.$app.$def.jumpToCardId
+      if (!jumpId && !self._initDone && st.rememberLast) jumpId = st.lastCardId
       if (jumpId) {
         self.$app.$def.jumpToCardId = ''
         for (var i = 0; i < cards.length; i++) {
@@ -774,6 +818,8 @@ export default {
         }
       }
       self.renderCurrentCard()
+      if (!self._initDone && cards.length) self.flashDots()
+      self._initDone = true
     })
     this.touchPulse()
   },
@@ -783,6 +829,7 @@ export default {
     this.restoreBrightness()
     this.keepAwake(false)
     if (this._screenTimer) { clearTimeout(this._screenTimer); this._screenTimer = null }
+    if (this._exitTimer) { clearTimeout(this._exitTimer); this._exitTimer = null }
   },
   onDestroy: function() {
     this.stopScrollTimer()
@@ -801,32 +848,32 @@ export default {
   },
   saveRememberedCard: function() {
     var st = this.$app.$def.userState
-    if (st && st.rememberLast && this.curCardId && st.lastCardId !== this.curCardId) {
+    if (this._initDone && st && st.rememberLast && this.curCardId && st.lastCardId !== this.curCardId) {
       st.lastCardId = this.curCardId
       saveUserState(st)
     }
   },
   applyMaxBrightnessIfEnabled: function() {
     var st = this.$app.$def.userState
-    if (st && st.maxBrightness === false) return
-    var self = this
+    if ((st && st.maxBrightness === false) || this._origBrightness !== null) return
+    var self = this, viewId = this._viewId
     try {
       brightness.getValue({
         success: function(d) {
-          if (self._origBrightness === undefined && d && typeof d.value === 'number') {
-            self._origBrightness = d.value
-          }
-          brightness.setValue({ value: 255 })
-        },
-        fail: function() { brightness.setValue({ value: 255 }) }
+          if (viewId !== self._viewId || !d || typeof d.value !== 'number' ||
+              !(d.value >= 0 && d.value < 255)) return
+          self._origBrightness = d.value
+          try { brightness.setValue({ value: 255 }) } catch (e) {}
+        }
       })
     } catch (e) {}
   },
   restoreBrightness: function() {
+    this._viewId++
     try {
-      if (this._origBrightness !== undefined) {
+      if (this._origBrightness !== null) {
         brightness.setValue({ value: this._origBrightness })
-        this._origBrightness = undefined
+        this._origBrightness = null
       }
     } catch (e) {}
   },
@@ -920,18 +967,21 @@ export default {
         else if (dispSub.length <= 22) this.subCls = 'qr-sub-2'
         else if (dispSub.length <= 38) this.subCls = 'qr-sub-3'
         else this.subCls = 'qr-sub-4'
+        if (__QR_BOX__ >= 320 && (this.subCls === 'qr-sub-3' || this.subCls === 'qr-sub-4')) this.curQrPx = 207
       }
       this.curBg = (theme === 'light') ? '#ffffff' : '#000000'
       this.curFg = (theme === 'light') ? '#000000' : '#ffffff'
     } else {
       this.curKind = 'bc'
+      this.barError = ''
       try {
         var res = build1DBarRuns(c.format, c.value)
         this.curBars = res.bars
         this.curBcH = res.totalH
       } catch (e) {
         this.curBars = []
-        this.curBcH = 200
+        this.curBcH = 0
+        this.barError = tr(getLang(this.$app.$def), 'errBarcode')
       }
 
       var bcTitle = String(c.title || '')
@@ -1082,38 +1132,40 @@ export default {
 </script>
 
 <style>
-.root { width: 212px; height: 100%; background-color: #000000; }
-.stack { width: 212px; height: 100%; }
-.empty-slide { width: 212px; height: 100%; background-color: #000000; flex-direction: column; justify-content: center; align-items: center; }
+.root { width: $screen; height: 100%; background-color: #000000; }
+.stack { width: $screen; height: 100%; }
+.empty-slide { width: $screen; height: 100%; background-color: #000000; flex-direction: column; justify-content: center; align-items: center; }
 .empty-title { color: #ffffff; font-size: 28px; font-weight: bold; margin-bottom: 12px; }
-.empty-hint { width: 192px; color: #8e8e93; font-size: 20px; text-align: center; lines: 3; }
-.empty-btn { width: 184px; height: 64px; margin-top: 24px; border-radius: 32px; background-color: #0a84ff; justify-content: center; align-items: center; }
+.empty-hint { width: $label; color: #8e8e93; font-size: 20px; text-align: center; lines: 3; }
+.empty-btn { width: $button; height: 64px; margin-top: 24px; border-radius: 32px; background-color: #0a84ff; justify-content: center; align-items: center; }
 .empty-btn-txt { color: #ffffff; font-size: 24px; font-weight: bold; }
-.qr-box-wrap { width: 212px; height: 512px; flex-direction: column; justify-content: center; align-items: center; padding-bottom: 10px; }
-.qr-title-1 { width: 196px; font-size: 26px; font-weight: bold; text-align: center; lines: 1; margin-bottom: 10px; }
-.qr-title-2 { width: 196px; font-size: 28px; font-weight: bold; text-align: center; lines: 2; margin-bottom: 10px; }
-.qr-box { width: 204px; height: 200px; justify-content: center; align-items: center; }
-.qr-sub-1 { width: 198px; font-size: 26px; font-weight: bold; text-align: center; lines: 1; margin-top: 10px; }
-.qr-sub-2 { width: 198px; font-size: 24px; font-weight: bold; text-align: center; lines: 2; margin-top: 10px; }
-.qr-sub-3 { width: 198px; font-size: 22px; font-weight: bold; text-align: center; lines: 3; margin-top: 8px; }
-.qr-sub-4 { width: 198px; font-size: 20px; font-weight: bold; text-align: center; lines: 4; margin-top: 6px; }
-.bc-box-wrap { width: 212px; height: 512px; background-color: #ffffff; }
-.bc-stack { width: 212px; height: 100%; }
-.bc-center { width: 212px; height: 100%; justify-content: center; align-items: center; }
-.bc-vec-box { width: 132px; background-color: #ffffff; position: relative; }
-.bc-bar { position: absolute; left: 6px; width: 120px; background-color: #000000; }
+.qr-box-wrap { width: $screen; height: $cardHeight; flex-direction: column; justify-content: center; align-items: center; padding-bottom: $qrPadding; }
+.qr-title-1 { width: $row; font-size: 26px; font-weight: bold; text-align: center; lines: 1; margin-bottom: $qrGap; }
+.qr-title-2 { width: $row; font-size: $qrTitleSize; font-weight: bold; text-align: center; lines: 2; margin-bottom: $qrGap; }
+.qr-box { width: $qrWidth; height: $qrBox; justify-content: center; align-items: center; }
+.qr-compact { width: $qrWidth; height: $qrCompactBox; justify-content: center; align-items: center; }
+.qr-sub-1 { width: $qrSubtitle; font-size: 26px; font-weight: bold; text-align: center; lines: 1; margin-top: $qrGap; }
+.qr-sub-2 { width: $qrSubtitle; font-size: 24px; font-weight: bold; text-align: center; lines: 2; margin-top: $qrGap; }
+.qr-sub-3 { width: $qrSubtitle; font-size: 22px; font-weight: bold; text-align: center; lines: 3; margin-top: $qrGap3; }
+.qr-sub-4 { width: $qrSubtitle; font-size: $qrSmall; font-weight: bold; text-align: center; lines: 4; margin-top: $qrGap4; }
+.bc-box-wrap { width: $screen; height: $cardHeight; background-color: #ffffff; }
+.bc-stack { width: $screen; height: 100%; }
+.bc-center { width: $screen; height: 100%; justify-content: center; align-items: center; }
+.bc-vec-box { width: $barBox; background-color: #ffffff; position: relative; }
+.bc-error { width: $barBox; color: #b02020; font-size: 20px; text-align: center; lines: 4; }
+.bc-bar { position: absolute; left: 6px; width: $bar; background-color: #000000; }
 .bc-side-left {
-  position: absolute; left: 6px; top: 472px; width: 432px; height: 32px;
+  position: absolute; left: $barLeft; top: $barEnd; width: $barLabel; height: 32px;
   color: #000000; font-size: 24px; font-weight: bold; text-align: center; lines: 1;
   transform-origin: 0px 0px; transform: rotate(-90deg);
 }
 .bc-side-right {
-  position: absolute; left: 172px; top: 472px; width: 432px; height: 32px;
+  position: absolute; left: $barRight; top: $barEnd; width: $barLabel; height: 32px;
   color: #000000; font-size: 22px; font-weight: bold; text-align: center; lines: 1;
   transform-origin: 0px 0px; transform: rotate(-90deg);
 }
-.peek-top { position: absolute; top: 0px; left: 0px; width: 212px; height: 56px; }
-.peek-bot { position: absolute; bottom: 0px; left: 0px; width: 212px; height: 56px; }
+.peek-top { position: absolute; top: 0px; left: 0px; width: $screen; height: 56px; }
+.peek-bot { position: absolute; bottom: 0px; left: 0px; width: $screen; height: 56px; }
 .dots-col { position: absolute; right: 3px; top: 196px; width: 7px; flex-direction: column; align-items: center; }
 .dot { margin-bottom: 6px; border-radius: 3px; }
 .dot-off { width: 5px; height: 5px; background-color: rgba(142, 142, 147, 0.55); }
@@ -1280,18 +1332,18 @@ export default {
 </script>
 
 <style>
-.page { width: 212px; height: 100%; background-color: #000000; }
-.list { width: 212px; height: 100%; }
-.hdr-item { width: 212px; height: 94px; padding-top: 16px; flex-direction: column; justify-content: center; align-items: center; }
-.hdr-title { width: 192px; color: #ffffff; font-size: 28px; font-weight: bold; text-align: center; lines: 1; text-overflow: ellipsis; }
-.hdr-sub { width: 192px; color: #8e8e93; font-size: 21px; text-align: center; margin-top: 4px; }
-.action-item { width: 196px; height: 70px; margin-left: 8px; margin-bottom: 10px; border-radius: 22px; background-color: #1c1c1e; justify-content: center; align-items: center; }
-.action-blue { width: 196px; height: 70px; margin-left: 8px; margin-bottom: 10px; border-radius: 22px; background-color: #0a84ff; justify-content: center; align-items: center; }
-.action-del { width: 196px; height: 70px; margin-left: 8px; margin-bottom: 10px; border-radius: 22px; background-color: #ff453a; justify-content: center; align-items: center; }
-.action-del2 { width: 196px; height: 70px; margin-left: 8px; margin-bottom: 10px; border-radius: 22px; background-color: #8b1a1a; justify-content: center; align-items: center; }
-.item-txt { width: 184px; color: #ffffff; font-size: 24px; font-weight: bold; text-align: center; lines: 1; }
-.spacer { width: 212px; height: 14px; }
-.bot-pad { width: 212px; height: 36px; }
+.page { width: $screen; height: 100%; background-color: #000000; }
+.list { width: $screen; height: 100%; }
+.hdr-item { width: $screen; height: 94px; padding-top: 16px; flex-direction: column; justify-content: center; align-items: center; }
+.hdr-title { width: $label; color: #ffffff; font-size: 28px; font-weight: bold; text-align: center; lines: 1; text-overflow: ellipsis; }
+.hdr-sub { width: $label; color: #8e8e93; font-size: 21px; text-align: center; margin-top: 4px; }
+.action-item { width: $row; height: 70px; margin-left: 8px; margin-bottom: 10px; border-radius: 22px; background-color: #1c1c1e; justify-content: center; align-items: center; }
+.action-blue { width: $row; height: 70px; margin-left: 8px; margin-bottom: 10px; border-radius: 22px; background-color: #0a84ff; justify-content: center; align-items: center; }
+.action-del { width: $row; height: 70px; margin-left: 8px; margin-bottom: 10px; border-radius: 22px; background-color: #ff453a; justify-content: center; align-items: center; }
+.action-del2 { width: $row; height: 70px; margin-left: 8px; margin-bottom: 10px; border-radius: 22px; background-color: #8b1a1a; justify-content: center; align-items: center; }
+.item-txt { width: $button; color: #ffffff; font-size: 24px; font-weight: bold; text-align: center; lines: 1; }
+.spacer { width: $screen; height: 14px; }
+.bot-pad { width: $screen; height: 36px; }
 </style>
 """
 
@@ -1421,25 +1473,25 @@ export default {{
 </script>
 
 <style>
-.page {{ width: 212px; height: 100%; background-color: #000000; }}
-.list {{ width: 212px; height: 100%; }}
-.hdr {{ width: 212px; height: 68px; padding-top: 16px; justify-content: center; align-items: center; }}
+.page {{ width: $screen; height: 100%; background-color: #000000; }}
+.list {{ width: $screen; height: 100%; }}
+.hdr {{ width: $screen; height: 68px; padding-top: 16px; justify-content: center; align-items: center; }}
 .hdr-txt {{ color: #ffffff; font-size: 28px; font-weight: bold; }}
-.sw-item {{ width: 196px; height: 70px; margin-left: 8px; margin-bottom: 8px; padding-left: 12px; padding-right: 10px; border-radius: 22px; background-color: #1c1c1e; flex-direction: row; justify-content: space-between; align-items: center; }}
-.sw-title {{ width: 132px; color: #ffffff; font-size: 21px; font-weight: bold; lines: 1; text-overflow: ellipsis; }}
+.sw-item {{ width: $row; height: 70px; margin-left: 8px; margin-bottom: 8px; padding-left: 12px; padding-right: 10px; border-radius: 22px; background-color: #1c1c1e; flex-direction: row; justify-content: space-between; align-items: center; }}
+.sw-title {{ width: $switchText; color: #ffffff; font-size: 21px; font-weight: bold; lines: 1; text-overflow: ellipsis; }}
 .sw-on {{ width: 40px; height: 26px; border-radius: 13px; background-color: #0a84ff; justify-content: flex-end; align-items: center; padding-right: 3px; }}
 .sw-off {{ width: 40px; height: 26px; border-radius: 13px; background-color: #3a3a3c; justify-content: flex-start; align-items: center; padding-left: 3px; }}
 .sw-dot-on {{ width: 20px; height: 20px; border-radius: 10px; background-color: #ffffff; }}
 .sw-dot-off {{ width: 20px; height: 20px; border-radius: 10px; background-color: #8e8e93; }}
-.setting-blue {{ width: 196px; height: 70px; margin-left: 8px; margin-bottom: 8px; border-radius: 22px; background-color: #0a84ff; justify-content: center; align-items: center; }}
-.setting-item {{ width: 196px; height: 70px; margin-left: 8px; margin-bottom: 8px; border-radius: 22px; background-color: #1c1c1e; justify-content: center; align-items: center; }}
-.item-title {{ width: 184px; color: #ffffff; font-size: 24px; font-weight: bold; text-align: center; lines: 1; }}
-.sep {{ width: 196px; height: 42px; margin-left: 8px; padding-left: 12px; align-items: center; }}
+.setting-blue {{ width: $row; height: 70px; margin-left: 8px; margin-bottom: 8px; border-radius: 22px; background-color: #0a84ff; justify-content: center; align-items: center; }}
+.setting-item {{ width: $row; height: 70px; margin-left: 8px; margin-bottom: 8px; border-radius: 22px; background-color: #1c1c1e; justify-content: center; align-items: center; }}
+.item-title {{ width: $button; color: #ffffff; font-size: 24px; font-weight: bold; text-align: center; lines: 1; }}
+.sep {{ width: $row; height: 42px; margin-left: 8px; padding-left: 12px; align-items: center; }}
 .sep-txt {{ color: #8e8e93; font-size: 20px; text-align: left; }}
-.card-item {{ width: 196px; height: 76px; margin-left: 8px; margin-bottom: 8px; padding-left: 14px; padding-right: 12px; border-radius: 22px; background-color: #1c1c1e; flex-direction: column; justify-content: center; align-items: flex-start; }}
-.card-name {{ width: 170px; color: #ffffff; font-size: 24px; font-weight: bold; lines: 1; text-overflow: ellipsis; }}
+.card-item {{ width: $row; height: 76px; margin-left: 8px; margin-bottom: 8px; padding-left: 14px; padding-right: 12px; border-radius: 22px; background-color: #1c1c1e; flex-direction: column; justify-content: center; align-items: flex-start; }}
+.card-name {{ width: $inner; color: #ffffff; font-size: 24px; font-weight: bold; lines: 1; text-overflow: ellipsis; }}
 .card-fmt {{ color: #8e8e93; font-size: 20px; }}
-.ver-item {{ width: 212px; height: 86px; padding-bottom: 24px; justify-content: center; align-items: center; }}
+.ver-item {{ width: $screen; height: 86px; padding-bottom: 24px; justify-content: center; align-items: center; }}
 .ver-txt {{ color: #8e8e93; font-size: 22px; font-weight: bold; text-align: center; }}
 </style>
 """
@@ -1590,26 +1642,26 @@ export default {{
 </script>
 
 <style>
-.page {{ width: 212px; height: 100%; background-color: #000000; flex-direction: column; align-items: center; }}
-.top-hdr {{ width: 160px; height: 54px; padding-top: 14px; justify-content: center; align-items: center; }}
+.page {{ width: $screen; height: 100%; background-color: #000000; flex-direction: column; align-items: center; }}
+.top-hdr {{ width: $editorTitle; height: 54px; padding-top: 14px; justify-content: center; align-items: center; }}
 .hdr {{ color: #ffffff; font-size: 26px; font-weight: bold; text-align: center; lines: 1; }}
-.form-list {{ width: 212px; flex: 1; }}
-.row {{ width: 196px; height: 78px; margin-left: 8px; margin-bottom: 8px; padding-left: 14px; padding-right: 12px; border-radius: 22px; background-color: #1c1c1e; flex-direction: column; justify-content: center; }}
-.row-light {{ width: 196px; height: 78px; margin-left: 8px; margin-bottom: 8px; padding-left: 14px; padding-right: 12px; border-radius: 22px; background-color: #ffffff; flex-direction: column; justify-content: center; }}
+.form-list {{ width: $screen; flex: 1; }}
+.row {{ width: $row; height: $editorRowH; margin-left: 8px; margin-bottom: 8px; padding-left: 14px; padding-right: 12px; border-radius: 22px; background-color: #1c1c1e; flex-direction: column; justify-content: center; }}
+.row-light {{ width: $row; height: $editorRowH; margin-left: 8px; margin-bottom: 8px; padding-left: 14px; padding-right: 12px; border-radius: 22px; background-color: #ffffff; flex-direction: column; justify-content: center; }}
 .lbl {{ color: #8e8e93; font-size: 20px; lines: 1; margin-bottom: 2px; }}
 .val {{ color: #ffffff; font-size: 24px; font-weight: bold; lines: 1; text-overflow: ellipsis; }}
 .lbl-dark {{ color: #636366; font-size: 20px; lines: 1; margin-bottom: 2px; }}
 .val-dark {{ color: #000000; font-size: 24px; font-weight: bold; lines: 1; text-overflow: ellipsis; }}
-.err-item {{ width: 196px; margin-left: 8px; margin-bottom: 6px; justify-content: center; align-items: center; }}
-.err {{ width: 192px; color: #ff453a; font-size: 20px; text-align: center; lines: 2; }}
-.btn-save-dock {{ width: 212px; height: 78px; border-top-left-radius: 26px; border-top-right-radius: 26px; justify-content: center; align-items: center; padding-bottom: 14px; }}
+.err-item {{ width: $row; margin-left: 8px; margin-bottom: 6px; justify-content: center; align-items: center; }}
+.err {{ width: $label; color: #ff453a; font-size: 20px; text-align: center; lines: 2; }}
+.btn-save-dock {{ width: $screen; height: 78px; border-top-left-radius: 26px; border-top-right-radius: 26px; justify-content: center; align-items: center; padding-bottom: 14px; }}
 .dock-on {{ background-color: #0a84ff; }}
 .dock-off {{ background-color: #2c2c2e; }}
 .btn-txt {{ color: #ffffff; font-size: 26px; font-weight: bold; }}
 </style>
 """
 
-def make_keyboard_ux(sec_lang: str) -> str:
+def make_keyboard_ux(sec_lang: str, input_width: int) -> str:
     is_zh = (sec_lang == "zh")
     py_import = "import { lookupPinyinT9 } from '../../utils/pinyin_t9'\n" if is_zh else ""
     py_block = """    <div if="{{subType === 'py'}}" class="kb-wrap" onswipe="onPadSwipe">
@@ -1670,12 +1722,12 @@ def make_keyboard_ux(sec_lang: str) -> str:
     else this.insertStr(' ')
   },
 """ if is_zh else ""
-    py_css = """.py-bar { width: 200px; height: 54px; margin-bottom: 6px; justify-content: space-between; align-items: center; }
-.py-cand { width: 48px; height: 52px; border-radius: 14px; background-color: #1c1c1e; justify-content: center; align-items: center; }
-.py-next { width: 44px; height: 52px; border-radius: 14px; background-color: #2c2c2e; justify-content: center; align-items: center; }
+    py_css = """.py-bar { width: $keyboard; height: 54px; margin-bottom: 6px; justify-content: space-between; align-items: center; }
+.py-cand { width: $candidate; height: 52px; border-radius: 14px; background-color: #1c1c1e; justify-content: center; align-items: center; }
+.py-next { width: $candidateNext; height: 52px; border-radius: 14px; background-color: #2c2c2e; justify-content: center; align-items: center; }
 .py-txt { color: #ffffff; font-size: 26px; text-align: center; }
-.py-row { width: 200px; height: 76px; margin-bottom: 4px; justify-content: space-between; }
-.py-btn { width: 64px; height: 74px; border-radius: 16px; background-color: #1c1c1e; justify-content: center; align-items: center; }
+.py-row { width: $keyboard; height: $pinyinRowH; margin-bottom: 4px; justify-content: space-between; }
+.py-btn { width: $key; height: $pinyinKeyH; border-radius: 16px; background-color: #1c1c1e; justify-content: center; align-items: center; }
 """ if is_zh else ""
 
     cycle_code = """if (this.subType === 'sym') { this.mode = 'num'; this.buildMain(); return }
@@ -1803,7 +1855,7 @@ import vibrator from '@system.vibrator'
 import brightness from '@system.brightness'
 import {{ getLang, tr }} from '../../utils/i18n'
 {py_import}
-var MAX_VIS_PX = 116
+var MAX_VIS_PX = {input_width - 16}
 function charPx25(ch) {{
   if (ch === '|') return 6
   if ('1ilI.,:;!\\\'"` '.indexOf(ch) !== -1) return 9
@@ -2057,22 +2109,22 @@ export default {{
 </script>
 
 <style>
-.page {{ width: 212px; height: 100%; background-color: #000000; flex-direction: column; align-items: center; }}
-.top-zone {{ width: 212px; height: 120px; padding-top: 14px; flex-direction: column; align-items: center; }}
-.title {{ width: 150px; height: 24px; margin-bottom: 6px; color: #8e8e93; font-size: 20px; text-align: center; lines: 1; }}
-.display-row {{ width: 180px; height: 60px; margin-bottom: 12px; background-color: #1c1c1e; border-radius: 22px; flex-direction: row; justify-content: space-between; align-items: center; }}
-.disp-stack {{ width: 132px; height: 60px; }}
-.display {{ width: 132px; height: 60px; padding-left: 12px; padding-right: 4px; color: #ffffff; font-size: 25px; text-align: left; lines: 1; }}
-.disp-hits {{ width: 132px; height: 60px; flex-direction: row; }}
-.disp-hit {{ width: 66px; height: 60px; }}
-.bs-btn {{ width: 48px; height: 60px; border-radius: 20px; background-color: #2c2c2e; justify-content: center; align-items: center; }}
+.page {{ width: $screen; height: 100%; background-color: #000000; flex-direction: column; align-items: center; }}
+.top-zone {{ width: $screen; height: $keyHeaderH; padding-top: 14px; flex-direction: column; align-items: center; }}
+.title {{ width: $keyTitle; height: 24px; margin-bottom: 6px; color: #8e8e93; font-size: 20px; text-align: center; lines: 1; }}
+.display-row {{ width: $inputRow; height: 60px; margin-bottom: 12px; background-color: #1c1c1e; border-radius: 22px; flex-direction: row; justify-content: space-between; align-items: center; }}
+.disp-stack {{ width: $input; height: 60px; }}
+.display {{ width: $input; height: 60px; padding-left: 12px; padding-right: 4px; color: #ffffff; font-size: 25px; text-align: left; lines: 1; }}
+.disp-hits {{ width: $input; height: 60px; flex-direction: row; }}
+.disp-hit {{ width: $inputHalf; height: 60px; }}
+.bs-btn {{ width: $erase; height: 60px; border-radius: 20px; background-color: #2c2c2e; justify-content: center; align-items: center; }}
 .bs-txt {{ color: #ff453a; font-size: 24px; font-weight: bold; }}
-.kb-wrap {{ width: 200px; height: 372px; flex-direction: column; align-items: center; }}
-{py_css}.kb-row {{ width: 200px; height: 90px; margin-bottom: 4px; justify-content: space-between; }}
-.kb-btn {{ width: 64px; height: 88px; border-radius: 18px; background-color: #1c1c1e; flex-direction: column; justify-content: center; align-items: center; }}
-.kb-btn-once {{ width: 64px; height: 88px; border-radius: 18px; background-color: #1e3a5f; flex-direction: column; justify-content: center; align-items: center; }}
-.kb-btn-lock {{ width: 64px; height: 88px; border-radius: 18px; background-color: #0a84ff; flex-direction: column; justify-content: center; align-items: center; }}
-.kb-btn-muted {{ width: 64px; height: 88px; border-radius: 18px; background-color: #141416; justify-content: center; align-items: center; }}
+.kb-wrap {{ width: $keyboard; height: $keyboardH; flex-direction: column; align-items: center; }}
+{py_css}.kb-row {{ width: $keyboard; height: $keyRowH; margin-bottom: 4px; justify-content: space-between; }}
+.kb-btn {{ width: $key; height: $keyH; border-radius: 18px; background-color: #1c1c1e; flex-direction: column; justify-content: center; align-items: center; }}
+.kb-btn-once {{ width: $key; height: $keyH; border-radius: 18px; background-color: #1e3a5f; flex-direction: column; justify-content: center; align-items: center; }}
+.kb-btn-lock {{ width: $key; height: $keyH; border-radius: 18px; background-color: #0a84ff; flex-direction: column; justify-content: center; align-items: center; }}
+.kb-btn-muted {{ width: $key; height: $keyH; border-radius: 18px; background-color: #141416; justify-content: center; align-items: center; }}
 .k-big {{ color: #ffffff; font-size: 38px; text-align: center; }}
 .k-grp {{ color: #ffffff; font-size: 28px; line-height: 30px; text-align: center; lines: 2; }}
 .k-lbl {{ color: #64d2ff; font-size: 21px; text-align: center; }}
@@ -2081,10 +2133,10 @@ export default {{
 .k-back-muted {{ color: #8e8e93; font-size: 20px; text-align: center; }}
 .k-underscore {{ color: #ffffff; font-size: 38px; margin-bottom: 14px; text-align: center; }}
 .k-paren-hint {{ color: #64d2ff; font-size: 16px; margin-top: 2px; text-align: center; }}
-.sub-wrap {{ width: 200px; height: 372px; flex-direction: column; align-items: center; }}
-.sub-row {{ width: 200px; height: 132px; margin-bottom: 6px; justify-content: space-between; }}
-.sub-btn {{ width: 97px; height: 128px; border-radius: 20px; background-color: #1c1c1e; flex-direction: column; justify-content: center; align-items: center; }}
-.sub-wide {{ width: 200px; height: 128px; border-radius: 20px; background-color: #1c1c1e; justify-content: center; align-items: center; }}
+.sub-wrap {{ width: $keyboard; height: $keyboardH; flex-direction: column; align-items: center; }}
+.sub-row {{ width: $keyboard; height: $pickerRowH; margin-bottom: 6px; justify-content: space-between; }}
+.sub-btn {{ width: $pickerKey; height: $pickerH; border-radius: 20px; background-color: #1c1c1e; flex-direction: column; justify-content: center; align-items: center; }}
+.sub-wide {{ width: $keyboard; height: $pickerH; border-radius: 20px; background-color: #1c1c1e; justify-content: center; align-items: center; }}
 .k-sub-txt {{ color: #ffffff; font-size: 44px; text-align: center; }}
 .k-sub-hint {{ color: #64d2ff; font-size: 20px; margin-top: 2px; text-align: center; }}
 .sub-back-btn {{ width: 124px; height: 68px; margin-top: 12px; border-radius: 22px; background-color: #141416; justify-content: center; align-items: center; }}
@@ -2140,15 +2192,15 @@ export default {
 </script>
 
 <style>
-.page { width: 212px; height: 100%; background-color: #ffffff; flex-direction: column; justify-content: center; align-items: center; }
-.mode-btn { width: 184px; height: 50px; margin-bottom: 10px; border-radius: 25px; background-color: #e4e4e7; justify-content: center; align-items: center; }
+.page { width: $screen; height: 100%; background-color: #ffffff; flex-direction: column; justify-content: center; align-items: center; }
+.mode-btn { width: $button; height: 50px; margin-bottom: 10px; border-radius: 25px; background-color: #e4e4e7; justify-content: center; align-items: center; }
 .mode-txt { color: #000000; font-size: 20px; font-weight: bold; }
-.qr-area { width: 212px; flex-direction: column; align-items: center; }
+.qr-area { width: $screen; flex-direction: column; align-items: center; }
 .hdr { color: #000000; font-size: 24px; font-weight: bold; margin-bottom: 6px; }
-.qr-box { width: 204px; height: 204px; justify-content: center; align-items: center; }
-.qr { width: 200px; height: 200px; }
+.qr-box { width: $backupBox; height: $backupBox; justify-content: center; align-items: center; }
+.qr { width: $backupQr; height: $backupQr; }
 .hint { color: #52525b; font-size: 20px; margin-top: 10px; text-align: center; }
-.empty-area { width: 196px; height: 220px; flex-direction: column; justify-content: center; align-items: center; }
+.empty-area { width: $row; height: 220px; flex-direction: column; justify-content: center; align-items: center; }
 .empty-txt { color: #000000; font-size: 24px; font-weight: bold; text-align: center; }
 </style>
 """
@@ -2162,7 +2214,7 @@ PACKAGE_JSON = """{
 }
 """
 
-BUILD_WINDOWS_BAT = """@echo off
+BUILD_WINDOWS_BAT = r"""@echo off
 chcp 65001 >nul
 echo ====================================================
 echo   Building RPK for Xiaomi Smart Band (Windows)
@@ -2197,14 +2249,14 @@ def ensure_third_party():
         return
     raise FileNotFoundError("vendor/JsBarcode and vendor/int2of5.js not found!")
 
-def resolve_version(m_path: str):
+def resolve_version(m_path: str, demo_cards: bool):
     ref_name = os.environ.get("GITHUB_REF_NAME", "").strip()
     m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)$", ref_name)
     if m:
         ver_name = f"{m.group(1)}.{m.group(2)}.{m.group(3)}"
         ver_code = int(m.group(1)) * 10000 + int(m.group(2)) * 100 + int(m.group(3))
         return ver_code, ver_name
-    if os.path.exists(m_path) and "--demo-cards" not in sys.argv:
+    if os.path.exists(m_path) and not demo_cards:
         with open(m_path, "r", encoding="utf-8") as f:
             old_m = json.load(f)
             prev_code = int(old_m.get("versionCode", 20903))
@@ -2254,33 +2306,45 @@ def parse_cards_text(raw_text: str):
     return app_name, cards
 
 def main():
-    variant = "en-ru"
-    if "--variant" in sys.argv:
-        vi = sys.argv.index("--variant")
-        if vi + 1 < len(sys.argv) and sys.argv[vi + 1] in ("en-zh", "en-ru"):
-            variant = sys.argv[vi + 1]
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--variant", choices=("en-ru", "en-zh"), default="en-ru")
+    parser.add_argument("--device", choices=("band", "band10pro"), default="band",
+                        help="band: 9/10, band10pro: rectangular 336x480")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--demo-cards", action="store_true", help="Use built-in samples only")
+    source.add_argument("--cards", metavar="FILE", help="Read a local card list instead of cards.txt")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--auto", action="store_true", help="Compile a signed release with npm")
+    mode.add_argument("--no-bat", action="store_true", help="Generate the project only")
+    args = parser.parse_args()
+    variant = args.variant
     sec_lang = "zh" if variant == "en-zh" else "ru"
+    pro = args.device == "band10pro"
+    layout = screen_layout(pro)
+    initial_lang = "ru" if pro and sec_lang == "ru" else "en"
+    package = APP_PACKAGE + (".pro" if pro else "")
 
-    if "--demo-cards" in sys.argv:
-        raw_cards = DEMO_CARDS_EN_ZH if variant == "en-zh" else DEMO_CARDS_EN_RU
+    demo = DEMO_CARDS_EN_ZH if variant == "en-zh" else DEMO_CARDS_EN_RU
+    if args.demo_cards:
+        raw_cards = demo + (PRO_TEST_CARDS if pro else "")
     else:
-        if not os.path.exists(CARDS_FILE):
+        if not args.cards and not os.path.exists(CARDS_FILE):
             with open(CARDS_FILE, "w", encoding="utf-8") as f:
-                f.write(DEMO_CARDS_EN_ZH if variant == "en-zh" else DEMO_CARDS_EN_RU)
+                f.write(demo)
             print(f"[+] Created {CARDS_FILE}")
-        with open(CARDS_FILE, "r", encoding="utf-8-sig") as f:
+        with open(args.cards or CARDS_FILE, "r", encoding="utf-8-sig") as f:
             raw_cards = f.read()
 
     ensure_third_party()
     ensure_signing_keys(ROOT)
 
     m_path = os.path.join(SRC, "manifest.json")
-    new_code, ver_name = resolve_version(m_path)
+    new_code, ver_name = resolve_version(m_path, args.demo_cards)
     app_name, starter = parse_cards_text(raw_cards)
+    if pro and app_name == "QR":
+        app_name = "QR Pro"
 
-    print(f"[*] Building '{app_name}' [{variant}] v{ver_name} (code={new_code}), cards: {len(starter)}")
-    for c in starter:
-        print(f"    [+] {c['title']} ({c['format']}, {c['theme'].upper()})")
+    print(f"[*] Building '{app_name}' [{args.device}, {variant}] v{ver_name} (code={new_code}), cards: {len(starter)}", flush=True)
 
     common_dir = os.path.join(SRC, "common")
     os.makedirs(common_dir, exist_ok=True)
@@ -2291,10 +2355,10 @@ def main():
     draw_hyperos_2_icon(os.path.join(common_dir, "icon.png"), size=192)
 
     manifest = {
-        "package": APP_PACKAGE, "name": app_name, "versionName": ver_name, "versionCode": new_code,
+        "package": package, "name": app_name, "versionName": ver_name, "versionCode": new_code,
         "minPlatformVersion": 1000, "icon": "/common/icon.png", "deviceTypeList": ["watch"],
         "features": [{"name": "system.router"}, {"name": "system.vibrator"}, {"name": "system.brightness"}, {"name": "system.file"}],
-        "config": {"logLevel": "off", "designWidth": 212},
+        "config": {"logLevel": "off", "designWidth": layout["screen"]},
         "router": {
             "entry": "pages/detail",
             "pages": {
@@ -2304,6 +2368,8 @@ def main():
             },
         },
     }
+    if pro:
+        manifest["minAPILevel"] = 2
     write_file("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
     with open(os.path.join(ROOT, "package.json"), "w", encoding="utf-8", newline="\n") as f:
         f.write(PACKAGE_JSON.replace("__VERSION_NAME__", ver_name))
@@ -2315,7 +2381,7 @@ import { loadUserState, buildAllCards } from './utils/storage'
 var STARTER_CARDS = __STARTER_JSON__
 export default {
   starterCards: STARTER_CARDS,
-  userState: { lang: 'en', maxBrightness: true, rememberLast: false, autoFormat: true, lastCardId: '', hiddenIds: [], orderIds: [], userCards: [] },
+  userState: { lang: '__LANG__', maxBrightness: true, rememberLast: false, autoFormat: true, lastCardId: '', hiddenIds: [], orderIds: [], userCards: [] },
   allCards: STARTER_CARDS.slice(),
   jumpToCardId: '',
   refreshCards: function(cb) {
@@ -2327,11 +2393,14 @@ export default {
 }
 </script>
 """
-    write_file("app.ux", APP_UX.replace("__STARTER_JSON__", json.dumps(starter, ensure_ascii=False, indent=2)))
+    app = APP_UX.replace("__LANG__", initial_lang)
+    starter_json = json.dumps(starter, ensure_ascii=False, indent=2).replace("<", "\\u003c")
+    write_file("app.ux", app.replace("__STARTER_JSON__", starter_json))
     write_file(os.path.join("utils", "canvas.js"), CANVAS_JS)
     write_file(os.path.join("utils", "format.js"), FORMAT_JS)
-    write_file(os.path.join("utils", "barcode_gen.js"), BARCODE_GEN_VECTOR_JS)
-    write_file(os.path.join("utils", "storage.js"), make_storage_js(sec_lang))
+    barcode_js = BARCODE_GEN_VECTOR_JS.replace("__CARD_HEIGHT__", str(layout["cardHeight"]))
+    write_file(os.path.join("utils", "barcode_gen.js"), barcode_js)
+    write_file(os.path.join("utils", "storage.js"), make_storage_js(sec_lang, initial_lang))
     write_file(os.path.join("utils", "i18n.js"), make_i18n_js(sec_lang))
 
     py_path = os.path.join(SRC, "utils", "pinyin_t9.js")
@@ -2340,22 +2409,28 @@ export default {
     elif os.path.exists(py_path):
         os.remove(py_path)
 
-    write_file(os.path.join("pages", "detail", "detail.ux"), DETAIL_UX)
-    write_file(os.path.join("pages", "cardmenu", "cardmenu.ux"), CARDMENU_UX)
-    write_file(os.path.join("pages", "manage", "manage.ux"), make_manage_ux(sec_lang, f"v{ver_name} ({variant})"))
-    write_file(os.path.join("pages", "editor", "editor.ux"), make_editor_ux(sec_lang))
-    write_file(os.path.join("pages", "keyboard", "keyboard.ux"), make_keyboard_ux(sec_lang))
-    write_file(os.path.join("pages", "backup", "backup.ux"), BACKUP_UX)
+    write_page("detail", DETAIL_UX.replace("__QR_BOX__", str(layout["qrBox"])), layout)
+    write_page("cardmenu", CARDMENU_UX, layout)
+    write_page("manage", make_manage_ux(sec_lang, f"v{ver_name} ({variant})"), layout)
+    write_page("editor", make_editor_ux(sec_lang), layout)
+    write_page("keyboard", make_keyboard_ux(sec_lang, layout["input"]), layout)
+    write_page("backup", BACKUP_UX, layout)
 
-    print(f"\n[*] Compiling .rpk [{variant}] (v{ver_name}, code={new_code})...")
-    if "--auto" in sys.argv:
+    if args.auto:
+        npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+        if not npm:
+            parser.error("npm not found. Install Node.js first.")
         if not os.path.exists(os.path.join(ROOT, "node_modules")):
-            subprocess.call("npm install --loglevel=error --no-fund --no-audit", shell=True, cwd=ROOT)
-        rc = subprocess.call("npm run release --silent", shell=True, cwd=ROOT)
-        if rc != 0:
-            subprocess.call("npm run build", shell=True, cwd=ROOT)
-    elif "--no-bat" not in sys.argv and os.name == "nt":
-        subprocess.call([os.path.join(ROOT, "BUILD_WINDOWS.bat")], cwd=ROOT)
+            subprocess.check_call([npm, "install", "--loglevel=error", "--no-fund", "--no-audit"], cwd=ROOT)
+        subprocess.check_call([npm, "run", "release", "--silent"], cwd=ROOT)
+        rpk = os.path.join(ROOT, "dist", f"{package}.release.{ver_name}.rpk")
+        os.makedirs("release_out", exist_ok=True)
+        suffix = "-demo" if args.demo_cards else ""
+        output = f"release_out/QRVelaCards-{args.device}-{variant}-{ver_name}{suffix}.rpk"
+        shutil.copy2(rpk, output)
+        print(f"[+] {output}")
+    elif not args.no_bat and os.name == "nt":
+        subprocess.check_call([os.path.join(ROOT, "BUILD_WINDOWS.bat")], cwd=ROOT)
 
 if __name__ == "__main__":
     main()

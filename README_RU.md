@@ -1,15 +1,16 @@
 # QRVelaCards
 
-**Лёгкий автономный кошелёк QR- и штрихкодов (`QR`) для Xiaomi Smart Band 9 / 10 (HyperOS / Vela OS)**
+**Лёгкий автономный кошелёк QR- и штрихкодов (`QR`) для Xiaomi Smart Band 9 / 10 / 10 Pro (HyperOS / Vela OS)**
 
 [English](README.md) | [简体中文](README_ZH.md) | [Русский](README_RU.md)
 
 ---
 
 ## Варианты сборок в релизах
-В разделе [Releases](https://github.com/ddnlv/QRVelaCards/releases) одновременно публикуются два чистых `.rpk` пакета:
+В разделе [Releases](https://github.com/ddnlv/QRVelaCards/releases) выберите пакет для своей модели и языка. Для Band 9 и 10 сохранены прежние имена файлов.
 - **`QRVelaCards-en-zh-*.rpk`** — **English + 简体中文 (китайский)**, включает экспериментальную китайскую клавиатуру T9 Pinyin (`拼音`) *(не тестировалась на реальном устройстве)*.
 - **`QRVelaCards-en-ru-*.rpk`** — **English + Русский**, лёгкая сборка без китайского языка и словаря.
+- **`QRVelaCards-band10pro-en-zh-*.rpk`** и **`QRVelaCards-band10pro-en-ru-*.rpk`** рассчитаны на экран 336×480. В списке приложений браслета они называются **QR Pro**. В старых релизах этих файлов может не быть.
 
 ---
 
@@ -26,6 +27,7 @@
 ---
 
 ## Совместимость
+- **Smart Band 10 Pro CN** (Ceramic Edition M2553B1, 336×480). На браслете проверены установка и запуск демоверсии EN-RU. [Как собрать и проверить QR Pro](BAND10PRO_RU.md).
 - **Поддерживается:** **Xiaomi Smart Band 9 / 10 (китайская CN-прошивка)** и совместимые часы Xiaomi на Vela OS.
 - **Важно про Global-прошивки:** в глобальных прошивках Band 9 / 10 / 10 Pro Xiaomi вырезала службу приёма сторонних приложений по Bluetooth (`THIRDPARTY_APP`), поэтому установка сторонних `.rpk` на стоковую Global-прошивку невозможна.
 
@@ -65,7 +67,7 @@
 git clone https://github.com/ddnlv/QRVelaCards.git
 cd QRVelaCards
 ```
-2. *(По желанию)* Пропишите стартовые карты в `cards.txt`.
+2. Для своих карт скопируйте `cards.txt` в `cards.local.txt` и добавьте к команде сборки `--cards cards.local.txt`. Git игнорирует локальный файл. Внутри собранного RPK значения карт доступны для чтения.
 3. Соберите `.rpk` (выберите `--variant en-ru` или `--variant en-zh`):
    - **Windows:** `python build_wallet.py --variant en-ru` (или добавьте `--auto` для тихой сборки без пауз).
    - **Linux / macOS:**
@@ -74,6 +76,8 @@ python3 build_wallet.py --no-bat --variant en-ru
 cd MyCardsWalletV2 && npm install && npm run release
 ```
 4. Готовый пакет появится в `MyCardsWalletV2/dist/*.rpk`.
+
+Для **Smart Band 10 Pro** добавьте `--device band10pro` к команде Python. Без этого параметра сборщик использует профиль Band 9/10.
 
 ---
 

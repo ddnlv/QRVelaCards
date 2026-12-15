@@ -1,4 +1,4 @@
-name: Build Xiaomi Vela RPK (EN-ZH & EN-RU)
+name: Build Xiaomi Vela RPK (Band 9/10 and Band 10 Pro)
 
 on:
   push:
@@ -31,6 +31,7 @@ jobs:
           cd MyCardsWalletV2
           npm install
           npm run release
+          node ../tests/check_release.cjs band
           mkdir -p ../release_out
           cp dist/*.rpk ../release_out/QRVelaCards-en-zh-${{ github.ref_name }}.rpk
 
@@ -40,7 +41,17 @@ jobs:
           python build_wallet.py --no-bat --variant en-ru --demo-cards
           cd MyCardsWalletV2
           npm run release
+          node ../tests/check_release.cjs band
           cp dist/*.rpk ../release_out/QRVelaCards-en-ru-${{ github.ref_name }}.rpk
+
+      - name: Build and check Smart Band 10 Pro (EN-ZH and EN-RU)
+        run: |
+          for variant in en-zh en-ru; do
+            python build_wallet.py --device band10pro --variant "$variant" --demo-cards --no-bat
+            npm --prefix MyCardsWalletV2 run release
+            node tests/check_release.cjs band10pro
+            cp MyCardsWalletV2/dist/com.custom.mycardswallet.pro.release.*.rpk "release_out/QRVelaCards-band10pro-$variant-$GITHUB_REF_NAME.rpk"
+          done
 
       - name: Upload RPK artifacts
         uses: actions/upload-artifact@v4

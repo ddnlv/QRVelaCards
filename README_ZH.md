@@ -1,15 +1,16 @@
 # QRVelaCards
 
-**适用于小米手环 9 / 10 (HyperOS / Vela OS) 的轻量化离线二维码与条形码卡包 (`QR`)**
+**适用于小米手环 9 / 10 / 10 Pro (HyperOS / Vela OS) 的轻量化离线二维码与条形码卡包 (`QR`)**
 
 [English](README.md) | [简体中文](README_ZH.md) | [Русский](README_RU.md)
 
 ---
 
 ## 发布版本说明
-在 [Releases 页面](https://github.com/ddnlv/QRVelaCards/releases) 提供两个独立的 `.rpk` 安装包：
+在 [Releases 页面](https://github.com/ddnlv/QRVelaCards/releases) 根据手环型号和语言选择安装包。小米手环 9 / 10 继续使用原有文件名。
 - **`QRVelaCards-en-zh-*.rpk`** — **简体中文 + English**，内置实验性中文九宫格拼音输入法 (*尚未在真机上测试*)。
 - **`QRVelaCards-en-ru-*.rpk`** — **English + Русский**（不含中文的轻量版）。
+- **`QRVelaCards-band10pro-en-zh-*.rpk`** 和 **`QRVelaCards-band10pro-en-ru-*.rpk`** 适用于小米手环 10 Pro 的 336 × 480 屏幕，应用名称为 **QR Pro**。旧版本可能不包含这两个安装包。
 
 ---
 
@@ -26,6 +27,7 @@
 ---
 
 ## 设备兼容性说明
+- **小米手环 10 Pro 国行陶瓷版**（M2553B1）。EN-RU 演示版已在真机上成功安装、启动并显示示例二维码。各码制的实际扫码效果仍待验证。
 - **支持设备：** **小米手环 9 / 10（中国大陆国行版固件 CN）** 及支持第三方 `.rpk` 快应用的 Vela 手表。
 - **国际版 (Global) 提示：** 小米在 Band 9 / 10 / 10 Pro 的国际版固件中移除了蓝牙接收第三方快应用的服务 (`THIRDPARTY_APP`)，因此未修改的国际版固件无法安装 `.rpk`。
 
@@ -65,7 +67,7 @@
 git clone https://github.com/ddnlv/QRVelaCards.git
 cd QRVelaCards
 ```
-2. *（可选）* 在 `cards.txt` 中修改初始卡片。
+2. 可将 `cards.txt` 复制为 `cards.local.txt` 并添加参数 `--cards cards.local.txt`。Git 会忽略此文件。打包后的 RPK 中包含明文卡片数据。
 3. 编译 `.rpk`（通过 `--variant en-zh` 或 `--variant en-ru` 选择版本）：
    - **Windows：** 运行 `python build_wallet.py --variant en-zh`（加上 `--auto` 可静默编译）。
    - **Linux / macOS：**
@@ -74,6 +76,8 @@ python3 build_wallet.py --no-bat --variant en-zh
 cd MyCardsWalletV2 && npm install && npm run release
 ```
 4. 编译好的 `.rpk` 位于 `MyCardsWalletV2/dist/*.rpk`。
+
+编译小米手环 10 Pro 中文演示版可运行 `python build_wallet.py --device band10pro --variant en-zh --demo-cards --auto`。生成的安装包会复制到 `release_out/`。省略 `--device` 时默认使用手环 9 / 10 的布局。
 
 ---
 
