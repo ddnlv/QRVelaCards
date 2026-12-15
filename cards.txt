@@ -8,7 +8,7 @@
 
 # --- English ---
 qr | Demo User | demo.user@example.com | demo.user@example.com | dark
-ean13 | Store Card | 4607025392418 | 4607025392418 | light
+ean13 | Store Card | 4607025392415 | 4607025392415 | light
 
 # --- Русский ---
 qr | Полис 16 | 1234567890123456 | 1234567890123456 | light

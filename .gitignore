@@ -9,3 +9,5 @@ __pycache__/
 .DS_Store
 Thumbs.db
 release_out/
+.temp_MyCardsWalletV2/
+cards.local.txt
